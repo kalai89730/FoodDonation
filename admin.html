@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Dashboard - ZeroWaste Connect</title>
+<style>
+body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 0; }
+header { background: #2d7a9f; color: white; padding: 20px; text-align: center; }
+header h1 { margin: 0; }
+nav a { color: white; text-decoration: none; margin: 0 10px; font-weight: bold; }
+nav a:hover { text-decoration: underline; }
+
+section { background: white; margin: 20px auto; padding: 20px; max-width: 1200px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+h2 { color: #2d7a9f; margin-top: 0; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+table th, table td { border: 1px solid #ccc; padding: 10px; text-align: left; }
+table th { background: #2d7a9f; color: white; }
+table tr:nth-child(even) { background: #f2f2f2; }
+table tr:hover { background: #e0f0ff; }
+button { padding: 6px 12px; border-radius: 5px; border: none; cursor: pointer; }
+.btn-verify { background: #4CAF50; color: white; }
+</style>
+</head>
+<body>
+
+<header>
+<h1>Admin Dashboard</h1>
+<nav>
+<a href="#" onclick="logout()">Logout</a>
+</nav>
+</header>
+
+<section>
+<h2>All Donors</h2>
+<table id="donors-table">
+<thead>
+<tr>
+<th>ID</th><th>Name</th><th>Email</th><th>Address</th><th>Phone</th><th>Total Donations</th><th>Donations</th>
+</tr>
+</thead>
+<tbody>
+<tr><td colspan="7">Loading...</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>All NGOs</h2>
+<table id="ngos-table">
+<thead>
+<tr>
+<th>ID</th><th>Name</th><th>Email</th><th>Address</th><th>Phone</th><th>Service Area</th><th>Status</th><th>Action</th><th>Donations</th>
+</tr>
+</thead>
+<tbody>
+<tr><td colspan="9">Loading...</td></tr>
+</tbody>
+</table>
+</section>
+
+<script>
+let token = localStorage.getItem("token");
+if(!token){ alert("Please login as admin"); window.location.href = "home.html"; }
+function logout(){ localStorage.clear(); window.location.href = "home.html"; }
+
+// Load donors
+async function loadDonors(){
+    try{
+        const res = await fetch("http://localhost:8080/user/donor/all", {
+            headers:{ "Authorization": "Bearer " + token }
+        });
+        const donors = await res.json();
+        const tbody = document.querySelector("#donors-table tbody");
+        tbody.innerHTML = "";
+        if(!donors.length){ tbody.innerHTML = "<tr><td colspan='7'>No donors found.</td></tr>"; return; }
+        for(const d of donors){
+            const donations = d.donations?.map(dn => `${dn.foodDescription} (${dn.quantity}kg)`).join(", ") || "None";
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${d.donorId}</td>
+                            <td>${d.user.name}</td>
+                            <td>${d.user.email}</td>
+                            <td>${d.address || ''}</td>
+                            <td>${d.phone || ''}</td>
+                            <td>${d.totalDonations}</td>
+                            <td>${donations}</td>`;
+            tbody.appendChild(tr);
+        }
+    }catch(err){ console.error(err); }
+}
+
+// Load NGOs
+async function loadNGOs(){
+    try{
+        const res = await fetch("http://localhost:8080/user/ngo/all", {
+            headers:{ "Authorization": "Bearer " + token }
+        });
+        const ngos = await res.json();
+        const tbody = document.querySelector("#ngos-table tbody");
+        tbody.innerHTML = "";
+        if(!ngos.length){ tbody.innerHTML = "<tr><td colspan='9'>No NGOs found.</td></tr>"; return; }
+        for(const n of ngos){
+            const donations = n.claimedDonations?.map(dn => `${dn.foodDescription} (${dn.quantity}kg)`).join(", ") || "None";
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${n.ngoId}</td>
+                            <td>${n.user.name}</td>
+                            <td>${n.user.email}</td>
+                            <td>${n.address || ''}</td>
+                            <td>${n.phone || ''}</td>
+                            <td>${n.serviceArea || ''}</td>
+                            <td>${n.user.status}</td>
+                            <td>${n.user.status !== 'APPROVED'? `<button class="btn-verify" onclick="verifyNGO(${n.ngoId})">Verify</button>`: 'Verified'}</td>
+                            <td>${donations}</td>`;
+            tbody.appendChild(tr);
+        }
+    }catch(err){ console.error(err); }
+}
+
+// Verify NGO
+async function verifyNGO(ngoId){
+    try{
+        const res = await fetch(`http://localhost:8080/user/ngo/verify/${ngoId}`, {
+            method:"POST",
+            headers:{ "Authorization":"Bearer "+token }
+        });
+        if(!res.ok) throw new Error("Failed to verify NGO");
+        alert("NGO verified successfully!");
+        loadNGOs();
+    }catch(err){ console.error(err); alert("Error verifying NGO"); }
+}
+
+window.onload = ()=>{ loadDonors(); loadNGOs(); }
+</script>
+
+</body>
+</html>

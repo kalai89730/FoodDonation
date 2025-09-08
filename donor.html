@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Donor Dashboard - ZeroWaste Connect</title>
+  <link rel="stylesheet" href="static/css/donorstyle.css">
+  <style>
+    .donation-item { border: 1px solid #ccc; padding: 10px; margin: 5px 0; border-radius: 5px; }
+    .success { color: green; }
+    .error { color: red; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Donor Dashboard</h1>
+    <nav>
+      <a href="donor.html">Dashboard</a> |
+      <a href="#">Profile</a> |
+      <a href="#" onclick="logout()">Logout</a>
+    </nav>
+  </header>
+
+  <section>
+    <h2>My Profile</h2>
+    <form id="donor-form">
+      <input type="text" id="address" placeholder="Address" required>
+      <input type="text" id="phone" placeholder="Phone" required>
+      <button type="submit">Update Profile</button>
+    </form>
+    <div id="profileMessage"></div>
+  </section>
+
+  <section>
+    <h2>Add Donation</h2>
+    <form id="donation-form">
+      <input type="text" id="foodName" placeholder="Food Name" required>
+      <input type="number" id="quantity" placeholder="Quantity (kg)" required>
+      <input type="text" id="expiryTime" placeholder="Expiry Time (HH:MM)" required>
+      <button type="submit">Add Donation</button>
+    </form>
+    <div id="donationMessage"></div>
+  </section>
+
+  <section>
+    <h2>My Donations</h2>
+    <div id="donation-list">Loading...</div>
+  </section>
+
+<script>
+console.log(localStorage.getItem("token"));
+let userId = null;
+
+// =======================
+// Get Current User
+// =======================
+async function getCurrentUser() {
+    const token = localStorage.getItem("token");
+    if (!token) {
+        alert("No token found, please login");
+        window.location.href = "home.html";
+        return;
+    }
+
+    try {
+        const res = await fetch("http://localhost:8080/api/auth/currentUser", {
+            headers: {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json"
+            },
+            credentials: 'include'
+        });
+
+        if (res.status === 401 || res.status === 403) return logout();
+
+        const user = await res.json();
+        userId = user.id;
+        document.querySelector("h1").innerText = "Welcome, " + user.name;
+
+        await loadDonorProfile();
+        await loadDonations();
+
+    } catch (err) {
+        console.error(err);
+        logout();
+    }
+}
+
+// =======================
+// Load Donor Profile
+// =======================
+let donorId = null; // store donor id after loading profile
+
+async function loadDonorProfile() {
+    try {
+        const token = localStorage.getItem("token");
+        let res = await fetch(`http://localhost:8080/donor/${userId}`, {
+            headers: { "Authorization": "Bearer " + token }
+        });
+
+        if (res.status === 404) {
+            res = await fetch(`http://localhost:8080/donor/create/${userId}`, {
+                method: "POST",
+                headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" }
+            });
+        }
+
+        if (!res.ok) throw new Error("Failed to load donor profile");
+        const profile = await res.json();
+
+        document.getElementById("address").value = profile.address || "";
+        document.getElementById("phone").value = profile.phone || "";
+
+        donorId = profile.donorId; // <-- use donorId
+        console.log("Donor ID:", donorId);
+
+    } catch (err) {
+        console.error(err);
+        alert("Error loading donor profile. Please try again.");
+    }
+}
+
+console.log(donorId);
+// =======================
+// Load Donations
+// =======================
+// =======================
+// Load Donations
+// =======================
+async function loadDonations() {
+    try {
+        if (!donorId) return; // ensure donorId is loaded
+
+        const token = localStorage.getItem("token");
+        const res = await fetch(`http://localhost:8080/donations/donor/${donorId}`, {
+            headers: { "Authorization": "Bearer " + token }
+        });
+
+        const donationList = document.getElementById("donation-list");
+        if (!res.ok) throw new Error("Failed to load donations");
+
+        const donations = await res.json();
+        donationList.innerHTML = "";
+        if (!donations || donations.length === 0) {
+            donationList.innerHTML = "<p>No donations found.</p>";
+            return;
+        }
+
+        donations.forEach(d => {
+            const div = document.createElement("div");
+            div.className = "donation-item";
+            div.innerHTML = `
+                <p><strong>Food:</strong> ${d.foodDescription}</p>
+                <p><strong>Quantity:</strong> ${d.quantity} kg</p>
+                <p><strong>Expiry:</strong> ${new Date(d.expiryTime).toLocaleString()}</p>
+                <p><strong>Status:</strong> ${d.status}</p>
+            `;
+            donationList.appendChild(div);
+        });
+
+    } catch (err) {
+        console.error(err);
+        alert("Error loading donations. Please try again.");
+    }
+}
+
+// =======================
+// Add Donation
+// =======================
+document.getElementById("donation-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const foodDescription = document.getElementById("foodName").value;
+    const quantity = parseInt(document.getElementById("quantity").value);
+    const expiryTimeRaw = document.getElementById("expiryTime").value; // "HH:MM"
+    const pickupAddress = document.getElementById("address").value;
+    const message = document.getElementById("donationMessage");
+
+    if (!donorId) {
+        message.innerHTML = "<span class='error'>Donor profile not loaded yet!</span>";
+        return;
+    }
+
+    try {
+        const token = localStorage.getItem("token");
+        const expiryDateTime = new Date();
+        const [hours, minutes] = expiryTimeRaw.split(":");
+        expiryDateTime.setHours(hours);
+        expiryDateTime.setMinutes(minutes);
+
+        const res = await fetch(`http://localhost:8080/donations/create`, {
+            method: "POST",
+            headers: {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                donor: { donorId: donorId },
+                foodDescription: foodDescription,
+                quantity: quantity,
+                expiryTime: expiryDateTime.toISOString(),
+                pickupAddress: pickupAddress
+            })
+        });
+
+        if (!res.ok) throw new Error("Failed to add donation");
+        message.innerHTML = "<span class='success'>Donation added successfully!</span>";
+        document.getElementById("donation-form").reset();
+        await loadDonations();
+
+    } catch (err) {
+        console.error(err);
+        message.innerHTML = "<span class='error'>Failed to add donation</span>";
+    }
+});
+
+
+// =======================
+// Logout
+// =======================
+function logout() {
+    localStorage.clear();
+    window.location.href = "home.html";
+}
+
+// =======================
+// Initial load
+// =======================
+window.onload = getCurrentUser;
+</script>
+</body>
+</html>

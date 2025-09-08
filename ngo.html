@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NGO Dashboard - ZeroWaste Connect</title>
+  <link rel="stylesheet" href="static/css/donorstyle.css">
+  <style>
+    .donation-item { border: 1px solid #ccc; padding: 10px; margin: 5px 0; border-radius: 5px; }
+    .success { color: green; }
+    .error { color: red; }
+    .btn { padding: 6px 12px; margin: 5px; border-radius: 4px; cursor: pointer; }
+    .btn-claim { background: #4CAF50; color: white; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>NGO Dashboard</h1>
+  <nav>
+    <a href="ngo.html">Dashboard</a> |
+    <a href="#">Profile</a> |
+    <a href="#" onclick="logout()">Logout</a>
+  </nav>
+</header>
+
+<!-- NGO Profile Section -->
+<section>
+  <h2>My Profile</h2>
+  <form id="ngo-form">
+    <input type="text" id="address" placeholder="Address" required>
+    <input type="text" id="phone" placeholder="Phone" required>
+    <input type="text" id="serviceArea" placeholder="Service Area" required>
+    <button type="submit">Update Profile</button>
+  </form>
+  <div id="profileMessage"></div>
+</section>
+
+<!-- Available Donations -->
+<section>
+  <h2>Available Donations</h2>
+  <div id="available-donations">Loading...</div>
+</section>
+
+<!-- My Requests -->
+<section>
+  <h2>My Requests</h2>
+  <div id="my-requests">Loading...</div>
+</section>
+
+<script>
+let ngoId = null;
+let userId = null;
+
+// =======================
+// Get Current User
+// =======================
+async function getCurrentUser() {
+  const token = localStorage.getItem("token");
+  if (!token) {
+    alert("No token found, please login");
+    window.location.href = "home.html";
+    return;
+  }
+
+  try {
+    const res = await fetch("http://localhost:8080/api/auth/currentUser", {
+      headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" }
+    });
+
+    if (res.status === 401 || res.status === 403) return logout();
+
+    const user = await res.json();
+    userId = user.id;
+    document.querySelector("h1").innerText = "Welcome, " + user.name;
+
+    await loadNGOProfile();
+    await loadAvailableDonations();
+    await loadMyRequests();
+
+  } catch (err) {
+    console.error(err);
+    logout();
+  }
+}
+
+// =======================
+// Load NGO Profile
+// =======================
+async function loadNGOProfile() {
+  try {
+    const token = localStorage.getItem("token");
+    let res = await fetch(`http://localhost:8080/ngo/byUser/${userId}`, {
+      headers: { "Authorization": "Bearer " + token }
+    });
+
+    if (res.status === 404) {
+      res = await fetch(`http://localhost:8080/ngo/create/${userId}`, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" }
+      });
+    }
+
+    if (!res.ok) throw new Error("Failed to load NGO profile");
+
+    const profile = await res.json();
+    document.getElementById("address").value = profile.address || "";
+    document.getElementById("phone").value = profile.phone || "";
+    document.getElementById("serviceArea").value = profile.serviceArea || "";
+
+    ngoId = profile.ngoId; // important for requests and claiming donations
+    console.log("NGO ID:", ngoId);
+
+  } catch (err) {
+    console.error(err);
+    alert("Failed to load NGO profile");
+  }
+}
+
+// =======================
+// Load Available Donations
+// =======================
+async function loadAvailableDonations() {
+  try {
+    const token = localStorage.getItem("token");
+    const res = await fetch(`http://localhost:8080/ngo/donations`, {
+      headers: { "Authorization": "Bearer " + token }
+    });
+
+    if (!res.ok) throw new Error("Failed to load available donations");
+
+    const donations = await res.json();
+    const container = document.getElementById("available-donations");
+    container.innerHTML = "";
+
+    if (!donations || donations.length === 0) {
+      container.innerHTML = "<p>No available donations right now.</p>";
+      return;
+    }
+
+    donations.forEach(d => {
+      const div = document.createElement("div");
+      div.className = "donation-item";
+      div.innerHTML = `
+        <p><strong>Food:</strong> ${d.foodDescription}</p>
+        <p><strong>Quantity:</strong> ${d.quantity} kg</p>
+        <p><strong>Expiry:</strong> ${new Date(d.expiryTime).toLocaleString()}</p>
+        <p><strong>Pickup Address:</strong> ${d.pickupAddress}</p>
+        <button class="btn btn-claim" onclick="claimDonation(${d.donationId})">Claim</button>
+      `;
+      container.appendChild(div);
+    });
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById("available-donations").innerHTML = "<p class='error'>Failed to load donations</p>";
+  }
+}
+
+// =======================
+// Claim Donation
+// =======================
+async function claimDonation(donationId) {
+  try {
+    if (!ngoId) {
+      alert("NGO profile not loaded yet!");
+      return;
+    }
+
+    const token = localStorage.getItem("token");
+    const res = await fetch(`http://localhost:8080/ngo/${ngoId}/claim/${donationId}`, {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + token }
+    });
+
+    if (!res.ok) throw new Error("Failed to claim donation");
+
+    alert("Donation claimed successfully!");
+    await loadAvailableDonations();
+    await loadMyRequests();
+
+  } catch (err) {
+    console.error(err);
+    alert("Error claiming donation");
+  }
+}
+
+// =======================
+// Load My Requests
+// =======================
+async function loadMyRequests() {
+  try {
+    if (!ngoId) return;
+
+    const token = localStorage.getItem("token");
+    const res = await fetch(`http://localhost:8080/ngo/requests/${ngoId}`, {
+      headers: { "Authorization": "Bearer " + token }
+    });
+
+    if (!res.ok) throw new Error("Failed to load requests");
+
+    const requests = await res.json();
+    const container = document.getElementById("my-requests");
+    container.innerHTML = "";
+
+    if (!requests || requests.length === 0) {
+      container.innerHTML = "<p>No requests yet.</p>";
+      return;
+    }
+
+    requests.forEach(r => {
+      const div = document.createElement("div");
+      div.className = "donation-item";
+      div.innerHTML = `
+        <p><strong>Food:</strong> ${r.foodDescription}</p>
+        <p><strong>Status:</strong> ${r.status}</p>
+      `;
+      container.appendChild(div);
+    });
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById("my-requests").innerHTML = "<p class='error'>Failed to load requests</p>";
+  }
+}
+
+// =======================
+// Logout
+// =======================
+function logout() {
+  localStorage.clear();
+  window.location.href = "home.html";
+}
+
+// =======================
+// Initial load
+// =======================
+window.onload = getCurrentUser;
+</script>
+</body>
+</html>

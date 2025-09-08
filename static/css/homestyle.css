@@ -1,0 +1,10 @@
+.container { 
+    text-align: center; margin-top: 50px; 
+}
+.form {
+     display: none; margin-top: 20px; 
+}
+
+.form.active {
+     display: block;
+ }

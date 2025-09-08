@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Food Donation - Sign Up / Sign In</title>
+<style>
+body { font-family: Arial; }
+.container { max-width: 400px; margin: 50px auto; }
+.form { display: none; border: 1px solid #ccc; padding: 20px; border-radius: 8px; }
+input, select { width: 100%; padding: 8px; margin: 8px 0; }
+button { padding: 10px 20px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <button onclick="showSignIn()">Sign In</button>
+    <button onclick="showSignUp()">Sign Up</button>
+
+    <div id="signUpForm" class="form">
+        <h3>Sign Up</h3>
+        <select id="role">
+            <option value="">Select Role</option>
+            <option value="DONOR">Donor</option>
+            <option value="NGO">NGO</option>
+        </select>
+        <input type="text" id="name" placeholder="Name">
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="password" placeholder="Password">
+        <button onclick="submitSignUp()">Submit</button>
+    </div>
+
+    <div id="signInForm" class="form">
+        <h3>Sign In</h3>
+        <input type="email" id="signinEmail" placeholder="Email">
+        <input type="password" id="signinPassword" placeholder="Password">
+        <button onclick="submitSignIn()">Submit</button>
+    </div>
+</div>
+
+<script>
+function showSignIn(){
+    document.getElementById('signUpForm').style.display='none';
+    document.getElementById('signInForm').style.display='block';
+}
+function showSignUp(){
+    document.getElementById('signInForm').style.display='none';
+    document.getElementById('signUpForm').style.display='block';
+}
+
+async function submitSignUp(){
+    const role = document.getElementById('role').value;
+    const name = document.getElementById('name').value;
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    if(!role || !name || !email || !password){ alert('Fill all fields'); return; }
+
+    const newUser = { role, name, email, password };
+    try {
+        const response = await fetch('http://localhost:8080/user/public/register', {
+            method: 'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify(newUser), credentials:'include'
+        });
+        if(response.ok){
+            const data = await response.json();
+            alert(`✅ Registered: ${data.name}. Please Sign In`);
+            showSignIn();
+        } else {
+            const error = await response.json().catch(()=>({error:'Failed'}));
+            alert('❌ '+(error.error||'Registration failed'));
+        }
+    } catch(err){ alert('⚠️ '+err); }
+}
+
+async function submitSignIn() {
+    const email = document.getElementById('signinEmail').value;
+    const password = document.getElementById('signinPassword').value;
+
+    if (!email || !password) { alert("Enter both email and password!"); return; }
+
+    try {
+        const response = await fetch("http://localhost:8080/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, password }),
+            credentials: "include"
+        });
+
+        if (response.ok) {
+            const user = await response.json();
+            localStorage.setItem("token", user.token);
+            localStorage.setItem("userId", user.id);
+            localStorage.setItem("role", user.role);
+            localStorage.setItem("name", user.name);
+
+            alert("✅ Login successful!");
+            if (user.role === "ADMIN") window.location.href = "admin.html";
+            else if (user.role === "NGO") window.location.href = "ngo.html";
+            else if (user.role === "DONOR") window.location.href = "donor.html";
+        } else {
+            const error = await response.json();
+            alert("❌ Login failed: " + error.error);
+        }
+    } catch (err) { alert("⚠️ " + err); }
+}
+
+</script>
+
+</body>
+</html>
